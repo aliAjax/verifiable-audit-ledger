@@ -73,6 +73,33 @@ type ExportJob struct {
 	CreatedAt, UpdatedAt                    time.Time
 }
 
+const (
+	ExportQueued    = "queued"
+	ExportRunning   = "running"
+	ExportRetrying  = "retrying"
+	ExportSucceeded = "succeeded"
+	ExportFailed    = "failed"
+)
+
+func (j ExportJob) Terminal() bool {
+	return j.Status == ExportFailed
+}
+
+func (j ExportJob) Active() bool {
+	return j.Status == ExportQueued || j.Status == ExportRunning
+}
+
+func (j ExportJob) Recoverable() bool {
+	return j.Status == ExportRunning
+}
+
+func (j ExportJob) CanTransitionTo(next string) bool {
+	if j.Terminal() {
+		return next == ExportRunning
+	}
+	return next == ExportRunning || next == ExportSucceeded
+}
+
 func ValidateEventInput(in EventInput) error {
 	if strings.TrimSpace(in.EventType) == "" || len(in.EventType) > 128 {
 		return fmt.Errorf("%w: event_type", ErrInvalid)

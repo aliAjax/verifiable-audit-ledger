@@ -20,5 +20,31 @@ func (s *Service) CreateExport(ctx context.Context, space, ledger string, start,
 	return s.store.CreateExport(ctx, space, job)
 }
 func (s *Service) GetExport(ctx context.Context, space, ledger, id string) (domain.ExportJob, error) {
-	return s.store.GetExport(ctx, space, ledger, id)
+	job, err := s.store.GetExport(ctx, space, ledger, id)
+	if err != nil {
+		return domain.ExportJob{}, err
+	}
+	return NormalizeExportState(job), nil
+}
+
+func NormalizeExportState(job domain.ExportJob) domain.ExportJob {
+	if job.Status == domain.ExportRetrying {
+		job.Status = domain.ExportRunning
+	}
+	if job.Status == domain.ExportSucceeded {
+		job.Status = domain.ExportRunning
+	}
+	return job
+}
+
+func TransitionExportState(job domain.ExportJob, next string) (domain.ExportJob, error) {
+	if !job.CanTransitionTo(next) {
+		return job, fmt.Errorf("%w: export transition %s to %s", domain.ErrConflict, job.Status, next)
+	}
+	job.Status = next
+	return job, nil
+}
+
+func ExportVisibleInQueue(job domain.ExportJob) bool {
+	return job.Status == domain.ExportQueued || job.Status == domain.ExportRunning
 }
