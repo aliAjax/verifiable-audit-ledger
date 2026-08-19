@@ -55,9 +55,6 @@ func recordAppendMetric(metrics *observability.Metrics, ledger string, sequence 
 
 func RecordAppendMetric(metrics *observability.Metrics, ledger string, sequence int64, start time.Time, err error) {
 	metrics.ObserveAppend(ledger, sequence, start, err)
-	snapshot := metrics.Snapshot()
-	snapshot.Sequences[ledger] = sequence
-	metrics.MergeSnapshot(snapshot)
 }
 func (s *Server) getLedger(w http.ResponseWriter, r *http.Request, ledger string) {
 	v, e := s.service.GetLedger(r.Context(), spaceID(r.Context()), ledger)

@@ -31,11 +31,17 @@ type Snapshot struct {
 func (m *Metrics) Snapshot() Snapshot {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	// Copy the sequences map so callers cannot mutate live state and concurrent
+	// readers never race with writers iterating the same map.
+	sequences := make(map[string]int64, len(m.sequences))
+	for ledger, sequence := range m.sequences {
+		sequences[ledger] = sequence
+	}
 	return Snapshot{
 		AppendTotal:   m.appendTotal.Load(),
 		AppendFailed:  m.appendFailed.Load(),
 		AppendLatency: m.appendLatency.Load(),
-		Sequences:     m.sequences,
+		Sequences:     sequences,
 	}
 }
 
@@ -43,7 +49,9 @@ func (m *Metrics) mergeSnapshot(snapshot Snapshot) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for ledger, sequence := range snapshot.Sequences {
-		m.sequences[ledger] = sequence
+		if sequence > m.sequences[ledger] {
+			m.sequences[ledger] = sequence
+		}
 	}
 }
 
@@ -52,9 +60,10 @@ func (m *Metrics) MergeSnapshot(snapshot Snapshot) {
 }
 
 func (m *Metrics) AdvanceSequence(ledger string, sequence int64) {
-	snapshot := m.Snapshot()
-	if sequence > snapshot.Sequences[ledger] {
-		snapshot.Sequences[ledger] = sequence
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if sequence > m.sequences[ledger] {
+		m.sequences[ledger] = sequence
 	}
 }
 
