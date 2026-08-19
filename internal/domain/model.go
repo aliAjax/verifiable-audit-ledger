@@ -82,22 +82,30 @@ const (
 )
 
 func (j ExportJob) Terminal() bool {
-	return j.Status == ExportFailed
+	return j.Status == ExportSucceeded || j.Status == ExportFailed
 }
 
 func (j ExportJob) Active() bool {
-	return j.Status == ExportQueued || j.Status == ExportRunning
+	return j.Status == ExportQueued || j.Status == ExportRunning || j.Status == ExportRetrying
 }
 
 func (j ExportJob) Recoverable() bool {
-	return j.Status == ExportRunning
+	return j.Status == ExportRunning || j.Status == ExportRetrying
 }
 
 func (j ExportJob) CanTransitionTo(next string) bool {
-	if j.Terminal() {
-		return next == ExportRunning
+	switch j.Status {
+	case ExportQueued:
+		return next == ExportRunning || next == ExportFailed
+	case ExportRunning:
+		return next == ExportRetrying || next == ExportSucceeded || next == ExportFailed
+	case ExportRetrying:
+		return next == ExportRunning || next == ExportFailed
+	case ExportSucceeded, ExportFailed:
+		return false
+	default:
+		return next == ExportQueued
 	}
-	return next == ExportRunning || next == ExportSucceeded
 }
 
 func ValidateEventInput(in EventInput) error {

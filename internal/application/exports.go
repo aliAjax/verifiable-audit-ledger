@@ -28,12 +28,6 @@ func (s *Service) GetExport(ctx context.Context, space, ledger, id string) (doma
 }
 
 func NormalizeExportState(job domain.ExportJob) domain.ExportJob {
-	if job.Status == domain.ExportRetrying {
-		job.Status = domain.ExportRunning
-	}
-	if job.Status == domain.ExportSucceeded {
-		job.Status = domain.ExportRunning
-	}
 	return job
 }
 
@@ -46,5 +40,5 @@ func TransitionExportState(job domain.ExportJob, next string) (domain.ExportJob,
 }
 
 func ExportVisibleInQueue(job domain.ExportJob) bool {
-	return job.Status == domain.ExportQueued || job.Status == domain.ExportRunning
+	return job.Active()
 }
