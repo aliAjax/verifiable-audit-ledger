@@ -9,6 +9,12 @@ import (
 	"time"
 )
 
+var ErrAdvisoryLockNotReleased = errors.New("advisory lock was not released")
+
+func UnlockContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, timeout)
+}
+
 func (s *Store) WithIdempotencyLock(ctx context.Context, space, scope, key string, fn func() error) error {
 	conn, err := s.lockPool.Acquire(ctx)
 	if err != nil {
@@ -19,8 +25,29 @@ func (s *Store) WithIdempotencyLock(ctx context.Context, space, scope, key strin
 	if _, err = conn.Exec(ctx, "SELECT pg_advisory_lock(hashtextextended($1, 913))", lockName); err != nil {
 		return err
 	}
-	defer conn.Exec(context.Background(), "SELECT pg_advisory_unlock(hashtextextended($1, 913))", lockName)
-	return fn()
+	return RunWithUnlock(ctx, fn, func(unlockCtx context.Context) (bool, error) {
+		var unlocked bool
+		err := conn.QueryRow(unlockCtx, "SELECT pg_advisory_unlock(hashtextextended($1, 913))", lockName).Scan(&unlocked)
+		return unlocked, err
+	})
+}
+
+func RunWithUnlock(ctx context.Context, fn func() error, unlock func(context.Context) (bool, error)) error {
+	workErr := fn()
+	cleanupCtx, cancel := UnlockContext(ctx, 2*time.Second)
+	defer cancel()
+	unlocked, unlockErr := unlock(cleanupCtx)
+	if unlockErr != nil {
+		return MergeUnlockErrors(workErr, unlockErr)
+	}
+	if !unlocked {
+		return ErrAdvisoryLockNotReleased
+	}
+	return workErr
+}
+
+func MergeUnlockErrors(_ error, unlockErr error) error {
+	return unlockErr
 }
 
 func (s *Store) GetIdempotency(ctx context.Context, space, scope, key string, digest []byte) (int, []byte, bool, error) {

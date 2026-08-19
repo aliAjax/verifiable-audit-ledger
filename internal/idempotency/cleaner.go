@@ -24,9 +24,19 @@ func (c *Cleaner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if e := c.store.DeleteExpiredIdempotency(ctx); e != nil {
+			cleanupCtx, cancel := cleanupContext(ctx, c.interval)
+			if e := c.store.DeleteExpiredIdempotency(cleanupCtx); e != nil {
 				c.log.Error("idempotency cleanup failed", "error", e)
 			}
+			cancel()
 		}
 	}
+}
+
+func cleanupContext(ctx context.Context, interval time.Duration) (context.Context, context.CancelFunc) {
+	return CleanupContext(ctx, interval)
+}
+
+func CleanupContext(ctx context.Context, interval time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, interval)
 }
