@@ -12,7 +12,10 @@ import (
 var ErrAdvisoryLockNotReleased = errors.New("advisory lock was not released")
 
 func UnlockContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(parent, timeout)
+	if timeout <= 0 || timeout > 2*time.Second {
+		timeout = 2 * time.Second
+	}
+	return context.WithTimeout(context.WithoutCancel(parent), timeout)
 }
 
 func (s *Store) WithIdempotencyLock(ctx context.Context, space, scope, key string, fn func() error) error {
@@ -34,20 +37,26 @@ func (s *Store) WithIdempotencyLock(ctx context.Context, space, scope, key strin
 
 func RunWithUnlock(ctx context.Context, fn func() error, unlock func(context.Context) (bool, error)) error {
 	workErr := fn()
-	cleanupCtx, cancel := UnlockContext(ctx, 2*time.Second)
+	unlockCtx, cancel := UnlockContext(ctx, 2*time.Second)
 	defer cancel()
-	unlocked, unlockErr := unlock(cleanupCtx)
+	unlocked, unlockErr := unlock(unlockCtx)
 	if unlockErr != nil {
 		return MergeUnlockErrors(workErr, unlockErr)
 	}
 	if !unlocked {
-		return ErrAdvisoryLockNotReleased
+		return MergeUnlockErrors(workErr, ErrAdvisoryLockNotReleased)
 	}
 	return workErr
 }
 
-func MergeUnlockErrors(_ error, unlockErr error) error {
-	return unlockErr
+func MergeUnlockErrors(workErr, unlockErr error) error {
+	if workErr == nil {
+		return unlockErr
+	}
+	if unlockErr == nil {
+		return workErr
+	}
+	return errors.Join(workErr, unlockErr)
 }
 
 func (s *Store) GetIdempotency(ctx context.Context, space, scope, key string, digest []byte) (int, []byte, bool, error) {

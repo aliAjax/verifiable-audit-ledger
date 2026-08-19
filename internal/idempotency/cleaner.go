@@ -38,5 +38,9 @@ func cleanupContext(ctx context.Context, interval time.Duration) (context.Contex
 }
 
 func CleanupContext(ctx context.Context, interval time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, interval)
+	timeout := interval / 2
+	if timeout <= 0 || timeout > 5*time.Second {
+		timeout = 5 * time.Second
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), timeout)
 }
