@@ -1,0 +1,12 @@
+public_addr: "127.0.0.1:8080"
+internal_addr: "127.0.0.1:8081"
+database_url: "postgres://ledger:ledger@127.0.0.1:54329/ledger?sslmode=disable"
+internal_key: "change-this-in-production"
+signing_key_file: "data/ed25519.key"
+export_dir: "exports"
+checkpoint_event_interval: 3
+checkpoint_time_interval: "30s"
+idempotency_ttl: "24h"
+request_timeout: "15s"
+max_body_bytes: 1048576
+log_level: "info"

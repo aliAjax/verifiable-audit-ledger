@@ -1,0 +1,10 @@
+DROP TRIGGER IF EXISTS events_no_update ON events;
+DROP FUNCTION IF EXISTS reject_event_mutation();
+DROP TABLE IF EXISTS export_jobs;
+DROP TABLE IF EXISTS integrity_scans;
+DROP TABLE IF EXISTS idempotency_records;
+DROP TABLE IF EXISTS checkpoints;
+DROP TABLE IF EXISTS events;
+DROP TABLE IF EXISTS ledgers;
+DROP TABLE IF EXISTS api_keys;
+DROP TABLE IF EXISTS spaces;

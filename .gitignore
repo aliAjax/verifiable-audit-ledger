@@ -1,0 +1,8 @@
+.env
+bin/
+data/
+exports/
+*.pem
+*.log
+.DS_Store
+coverage.out
