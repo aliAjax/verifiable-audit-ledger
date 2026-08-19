@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+func IntegrityLoadError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("load integrity range: %v", err)
+}
+
 func (s *Service) RunIntegrityScan(ctx context.Context, space, ledger string, start, end int64) (domain.IntegrityScan, error) {
 	l, e := s.store.GetLedger(ctx, space, ledger)
 	if e != nil {
@@ -26,7 +33,9 @@ func (s *Service) RunIntegrityScan(ctx context.Context, space, ledger string, st
 	if e != nil {
 		return scan, e
 	}
-	events, e := s.store.EventRange(ctx, ledger, start, end)
+	events, e := LoadIntegrityRange(ctx, func(ctx context.Context) ([]domain.Event, error) {
+		return s.store.EventRange(ctx, ledger, start, end)
+	})
 	detail := ""
 	status := "passed"
 	var prev []byte
@@ -94,3 +103,11 @@ func (s *Service) RunIntegrityScan(ctx context.Context, space, ledger string, st
 	return scan, nil
 }
 func pointer(t time.Time) *time.Time { return &t }
+
+func LoadIntegrityRange(ctx context.Context, load func(context.Context) ([]domain.Event, error)) ([]domain.Event, error) {
+	events, err := load(ctx)
+	if err != nil {
+		return nil, IntegrityLoadError(err)
+	}
+	return events, nil
+}

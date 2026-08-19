@@ -9,11 +9,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 type Store struct {
 	pool     *pgxpool.Pool
 	lockPool *pgxpool.Pool
+}
+
+func TransactionCleanupContext(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, 5*time.Second)
 }
 
 func Open(ctx context.Context, url string) (*Store, error) {
@@ -48,17 +53,28 @@ func (s *Store) Close() {
 	s.pool.Close()
 	s.lockPool.Close()
 }
+
+func MergeTransactionErrors(_ error, cleanupErr error) error {
+	return cleanupErr
+}
+
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 func (s *Store) WithTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	tx, e := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback(ctx)
-	if e = fn(tx); e != nil {
-		return e
+	return FinishTransaction(ctx, fn(tx), tx.Commit, tx.Rollback)
+}
+
+func FinishTransaction(ctx context.Context, workErr error, commit func(context.Context) error, rollback func(context.Context) error) error {
+	defer commit(ctx)
+	if workErr != nil {
+		cleanupCtx, cancel := TransactionCleanupContext(ctx)
+		defer cancel()
+		return MergeTransactionErrors(workErr, rollback(cleanupCtx))
 	}
-	return tx.Commit(ctx)
+	return commit(ctx)
 }
 func (s *Store) Migrate(ctx context.Context, dir string) error {
 	entries, e := os.ReadDir(dir)
