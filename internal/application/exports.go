@@ -27,12 +27,15 @@ func (s *Service) GetExport(ctx context.Context, space, ledger, id string) (doma
 	return NormalizeExportState(job), nil
 }
 
+// NormalizeExportState reconciles an export job's status after a service
+// restart reclaims it. A finished job keeps its terminal status (a succeeded
+// retry must not be reported as running again); a retrying job keeps waiting
+// for the next reclaim attempt. Only a stale "running" entry — whose worker
+// vanished when the process restarted — is rolled back to retrying so it can
+// be reclaimed.
 func NormalizeExportState(job domain.ExportJob) domain.ExportJob {
-	if job.Status == domain.ExportRetrying {
-		job.Status = domain.ExportRunning
-	}
-	if job.Status == domain.ExportSucceeded {
-		job.Status = domain.ExportRunning
+	if job.Status == domain.ExportRunning {
+		job.Status = domain.ExportRetrying
 	}
 	return job
 }
@@ -45,6 +48,9 @@ func TransitionExportState(job domain.ExportJob, next string) (domain.ExportJob,
 	return job, nil
 }
 
+// ExportVisibleInQueue reports whether the job should be counted in the queue
+// statistics. Reclaimed retrying jobs are still pending work, so they stay
+// visible instead of vanishing from the tally.
 func ExportVisibleInQueue(job domain.ExportJob) bool {
-	return job.Status == domain.ExportQueued || job.Status == domain.ExportRunning
+	return job.Status == domain.ExportQueued || job.Status == domain.ExportRunning || job.Status == domain.ExportRetrying
 }

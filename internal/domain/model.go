@@ -81,23 +81,45 @@ const (
 	ExportFailed    = "failed"
 )
 
+// Terminal reports whether the export has reached a final state from which no
+// further reclaim work is possible. Both succeeded and failed jobs are done.
 func (j ExportJob) Terminal() bool {
-	return j.Status == ExportFailed
+	return j.Status == ExportSucceeded || j.Status == ExportFailed
 }
 
+// Active reports whether the job still has pending work in the queue, including
+// jobs that were reclaimed after a restart and are waiting to retry.
 func (j ExportJob) Active() bool {
-	return j.Status == ExportQueued || j.Status == ExportRunning
+	return j.Status == ExportQueued || j.Status == ExportRunning || j.Status == ExportRetrying
 }
 
+// Recoverable reports whether a crashed/restarted worker can reclaim the job:
+// a running worker that vanished on restart, or a retrying job that is parked
+// for the next reclaim attempt.
 func (j ExportJob) Recoverable() bool {
-	return j.Status == ExportRunning
+	return j.Status == ExportRunning || j.Status == ExportRetrying
 }
 
+// CanTransitionTo encodes the reclaim state machine:
+//   queued    -> running     (picked up by a worker)
+//   running   -> succeeded   (worker finished)
+//   retrying  -> running     (reclaimed and retried after a restart)
+//
+// Terminal states (succeeded/failed) never transition again, so a finished job
+// cannot regress back into the queue.
 func (j ExportJob) CanTransitionTo(next string) bool {
 	if j.Terminal() {
+		return false
+	}
+	switch j.Status {
+	case ExportQueued:
+		return next == ExportRunning
+	case ExportRunning:
+		return next == ExportSucceeded
+	case ExportRetrying:
 		return next == ExportRunning
 	}
-	return next == ExportRunning || next == ExportSucceeded
+	return false
 }
 
 func ValidateEventInput(in EventInput) error {
