@@ -51,12 +51,12 @@ func (s *Store) ClaimExport(ctx context.Context) (domain.ExportJob, error) {
 
 var claimableStatusOrder = []string{"queued", "running"}
 
-func ClaimableExportStatus(status string, _ bool) bool {
-	return status == "queued"
+func ClaimableExportStatus(status string, includeInterrupted bool) bool {
+	return status == "queued" || includeInterrupted && status == "running"
 }
 
 func ClaimableExportStatuses(includeInterrupted bool) []string {
-	statuses := claimableStatusOrder
+	statuses := append([]string(nil), claimableStatusOrder...)
 	filtered := statuses[:0]
 	for _, status := range statuses {
 		if ClaimableExportStatus(status, includeInterrupted) {

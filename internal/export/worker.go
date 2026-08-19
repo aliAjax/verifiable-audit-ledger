@@ -30,25 +30,29 @@ type shardResult struct {
 }
 
 func CollectShardResults(ctx context.Context, workers []func(context.Context) error) error {
-	results := make(chan shardResult)
+	results := make(chan shardResult, len(workers))
 	var wait sync.WaitGroup
+	wait.Add(len(workers))
 	for index, worker := range workers {
 		go func(index int, worker func(context.Context) error) {
-			wait.Add(1)
 			defer wait.Done()
-			results <- shardResult{index: index, err: worker(ctx)}
+			select {
+			case results <- shardResult{index: index, err: worker(ctx)}:
+			case <-ctx.Done():
+			}
 		}(index, worker)
 	}
 	go func() {
 		wait.Wait()
 		close(results)
 	}()
+	var first error
 	for result := range results {
-		if result.err != nil {
-			return WrapShardError(result.index, result.err)
+		if result.err != nil && first == nil {
+			first = WrapShardError(result.index, result.err)
 		}
 	}
-	return nil
+	return first
 }
 
 func NewWorker(store ports.Store, dir string, log *slog.Logger) *Worker {
@@ -56,7 +60,7 @@ func NewWorker(store ports.Store, dir string, log *slog.Logger) *Worker {
 }
 
 func WrapShardError(index int, err error) error {
-	return fmt.Errorf("shard %d: %v", index, err)
+	return fmt.Errorf("shard %d: %w", index, err)
 }
 
 func (w *Worker) Run(ctx context.Context) {
