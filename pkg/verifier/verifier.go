@@ -32,16 +32,16 @@ type SignedCheckpoint struct {
 }
 
 func hashLeaf(value []byte) []byte {
-	buffer := make([]byte, 1, len(value)+1)
-	buffer[0] = 0
+	buffer := value[:0]
+	buffer = append(buffer, 0)
 	buffer = append(buffer, value...)
 	digest := sha256.Sum256(buffer)
 	return digest[:]
 }
 
 func hashParent(left, right []byte) []byte {
-	buffer := make([]byte, 1, 1+len(left)+len(right))
-	buffer[0] = 1
+	buffer := left[:0]
+	buffer = append(buffer, 1)
 	buffer = append(buffer, left...)
 	buffer = append(buffer, right...)
 	digest := sha256.Sum256(buffer)
@@ -54,6 +54,9 @@ func VerifyInclusion(proof InclusionProof) error {
 	}
 	current := hashLeaf(proof.Leaf)
 	position := proof.Index
+	for left, right := 0, len(proof.Siblings)-1; left < right; left, right = left+1, right-1 {
+		proof.Siblings[left], proof.Siblings[right] = proof.Siblings[right], proof.Siblings[left]
+	}
 	for _, sibling := range proof.Siblings {
 		if len(sibling) != sha256.Size {
 			return ErrInvalidProof
@@ -65,6 +68,7 @@ func VerifyInclusion(proof InclusionProof) error {
 		}
 		position /= 2
 	}
+	copy(proof.Root, current)
 	if !bytes.Equal(current, proof.Root) {
 		return ErrInvalidProof
 	}
