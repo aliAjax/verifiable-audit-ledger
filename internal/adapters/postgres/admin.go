@@ -45,7 +45,25 @@ func (s *Store) Authenticate(ctx context.Context, digest []byte) (domain.APIKey,
 }
 func (s *Store) CreateLedger(ctx context.Context, space string, l domain.Ledger) (domain.Ledger, error) {
 	_, e := s.pool.Exec(ctx, "INSERT INTO ledgers(id,space_id,name,created_at) VALUES($1,$2,$3,$4)", l.ID, space, l.Name, l.CreatedAt)
-	return l, e
+	return l, DecorateLedgerError(e)
+}
+
+func DecorateLedgerError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("postgres ledger operation: %w", err)
+}
+
+func LedgerErrorDetails(err error) (string, int) {
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return "not_found", 404
+	case errors.Is(err, domain.ErrConflict):
+		return "conflict", 409
+	default:
+		return "internal_error", 500
+	}
 }
 func (s *Store) GetLedger(ctx context.Context, space, id string) (domain.Ledger, error) {
 	var l domain.Ledger
@@ -57,26 +75,9 @@ func (s *Store) GetLedger(ctx context.Context, space, id string) (domain.Ledger,
 	}
 	e := s.pool.QueryRow(ctx, query, args...).Scan(&l.ID, &l.SpaceID, &l.Name, &l.NextSequence, &l.LastHash, &l.SealedAt, &l.ReadOnly, &l.CreatedAt)
 	if errors.Is(e, pgx.ErrNoRows) {
-		e = fmt.Errorf("ledger lookup: %v", domain.ErrNotFound)
+		e = domain.ErrNotFound
 	}
-	return l, DecorateLedgerError(e)
-}
-
-func DecorateLedgerError(err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("postgres ledger operation: %v", err)
-}
-
-func LedgerErrorDetails(err error) (string, int) {
-	if err == domain.ErrNotFound {
-		return "not_found", 404
-	}
-	if err == domain.ErrConflict {
-		return "conflict", 409
-	}
-	return "internal_error", 500
+	return l, e
 }
 func (s *Store) SealLedger(ctx context.Context, space, id string) (domain.Ledger, error) {
 	tag, e := s.pool.Exec(ctx, "UPDATE ledgers SET sealed_at=COALESCE(sealed_at,now()) WHERE id=$1 AND space_id=$2", id, space)

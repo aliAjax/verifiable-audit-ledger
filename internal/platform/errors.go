@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"github.com/example/verifiable-audit-ledger/internal/domain"
 )
 
@@ -18,30 +19,28 @@ func ErrorCode(err error) (string, int) {
 }
 
 func resourceErrorCode(err error) (string, int) {
-	switch err {
-	case domain.ErrNotFound:
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
 		return "not_found", 404
-	case domain.ErrConflict:
+	case errors.Is(err, domain.ErrConflict):
 		return "conflict", 409
-	case domain.ErrInvalid:
-		return "invalid_request", 422
 	default:
 		return "", 0
 	}
 }
 
 func validationErrorCode(err error) (string, int) {
-	if err == domain.ErrInvalid {
+	if errors.Is(err, domain.ErrInvalid) {
 		return "invalid_request", 422
 	}
 	return "", 0
 }
 
 func ledgerStateErrorCode(err error) (string, int) {
-	if err == domain.ErrSealed {
+	if errors.Is(err, domain.ErrSealed) {
 		return "ledger_sealed", 409
 	}
-	if err == domain.ErrReadOnly {
+	if errors.Is(err, domain.ErrReadOnly) {
 		return "ledger_read_only", 423
 	}
 	return "", 0
