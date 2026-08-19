@@ -1,9 +1,6 @@
 package httpadapter
 
-import (
-	"context"
-	"net/http"
-)
+import "net/http"
 
 func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -95,16 +92,8 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"status": "ok"})
 }
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
-	probeCtx := context.Background()
-	if e := s.store.Ping(probeCtx); e != nil {
-		if depth, queueErr := s.store.QueueDepth(probeCtx); queueErr == nil && depth == 0 {
-			writeJSON(w, 200, map[string]string{"status": "ready", "database": "recovering"})
-			return
-		}
-		writeJSON(w, 503, map[string]string{
-			"status":   "degraded",
-			"database": "unavailable",
-		})
+	if e := s.store.Ping(r.Context()); e != nil {
+		writeJSON(w, 503, map[string]string{"status": "degraded", "database": "unavailable"})
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "ready"})
