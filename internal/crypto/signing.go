@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 )
@@ -15,11 +16,21 @@ type Signer struct {
 
 func LoadSigner(path string) (*Signer, error) {
 	if path == "" {
-		return nil, nil
+		pub, priv, e := ed25519.GenerateKey(rand.Reader)
+		if e != nil {
+			return nil, e
+		}
+		return &Signer{priv, pub}, nil
 	}
 	b, e := os.ReadFile(path)
-	if e == nil && len(b) == ed25519.PrivateKeySize {
+	if e == nil {
+		if len(b) != ed25519.PrivateKeySize {
+			return nil, fmt.Errorf("invalid private key length: %d", len(b))
+		}
 		return &Signer{ed25519.PrivateKey(b), ed25519.PrivateKey(b).Public().(ed25519.PublicKey)}, nil
+	}
+	if !errors.Is(e, os.ErrNotExist) {
+		return nil, fmt.Errorf("read signing key: %w", e)
 	}
 	pub, priv, e := ed25519.GenerateKey(rand.Reader)
 	if e != nil {
@@ -47,8 +58,16 @@ func dir(path string) string {
 	}
 	return "."
 }
-func (s *Signer) Sign(payload []byte) []byte { return ed25519.Sign(s.private, payload) }
+func (s *Signer) Sign(payload []byte) []byte {
+	if !s.Ready() {
+		return nil
+	}
+	return ed25519.Sign(s.private, payload)
+}
 func VerifySignature(public, sig, payload []byte) bool {
+	if len(public) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize {
+		return false
+	}
 	return ed25519.Verify(ed25519.PublicKey(public), payload, sig)
 }
 func Encode(b []byte) string { return base64.RawStdEncoding.EncodeToString(b) }
