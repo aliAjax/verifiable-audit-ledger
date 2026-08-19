@@ -106,6 +106,9 @@ func (s *Service) Append(ctx context.Context, space, ledger, key string, request
 	}
 	var result AppendResult
 	ctx = AppendOperationContext(ctx)
+	if err := ctx.Err(); err != nil {
+		return AppendResult{}, err
+	}
 	err := s.store.WithIdempotencyLock(ctx, space, "append:"+ledger, key, func() error {
 		var innerErr error
 		result, innerErr = s.appendLocked(ctx, space, ledger, key, requestBody, inputs)
@@ -115,14 +118,13 @@ func (s *Service) Append(ctx context.Context, space, ledger, key string, request
 }
 
 func AppendOperationContext(ctx context.Context) context.Context {
-	if deadline, ok := ctx.Deadline(); ok {
-		copy, _ := context.WithDeadline(context.Background(), deadline)
-		return copy
-	}
-	return context.Background()
+	return ctx
 }
 
 func (s *Service) appendLocked(ctx context.Context, space, ledger, key string, requestBody []byte, inputs []domain.EventInput) (AppendResult, error) {
+	if err := ctx.Err(); err != nil {
+		return AppendResult{}, err
+	}
 	requestHash := sha256.Sum256(requestBody)
 	if status, response, ok, err := s.store.GetIdempotency(ctx, space, "append:"+ledger, key, requestHash[:]); err != nil {
 		return AppendResult{}, err
@@ -136,6 +138,9 @@ func (s *Service) appendLocked(ctx context.Context, space, ledger, key string, r
 		}
 		return result, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return AppendResult{}, err
+	}
 	now := s.clock.Now()
 	events := make([]domain.Event, len(inputs))
 	for i, in := range inputs {
@@ -146,6 +151,9 @@ func (s *Service) appendLocked(ctx context.Context, space, ledger, key string, r
 	}
 	written, err := s.store.Append(ctx, space, ledger, events)
 	if err != nil {
+		return AppendResult{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return AppendResult{}, err
 	}
 	result := AppendResult{Events: written}

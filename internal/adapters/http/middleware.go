@@ -24,7 +24,7 @@ const (
 func requestID(ctx context.Context) string { v, _ := ctx.Value(requestIDKey).(string); return v }
 func spaceID(ctx context.Context) string   { v, _ := ctx.Value(spaceKey).(string); return v }
 
-func RequestID(context.Context) string { return "" }
+func RequestID(ctx context.Context) string { return requestID(ctx) }
 
 func (s *Server) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +56,13 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 }
 
 func RequestContext(parent context.Context, id string, timeout time.Duration) (context.Context, context.CancelFunc) {
-	base := context.WithValue(context.Background(), requestIDKey, id)
+	if parent == nil {
+		parent = context.Background()
+	}
+	base := context.WithValue(parent, requestIDKey, id)
+	if timeout <= 0 {
+		return context.WithCancel(base)
+	}
 	return context.WithTimeout(base, timeout)
 }
 func (s *Server) authenticate(next http.Handler) http.Handler {
