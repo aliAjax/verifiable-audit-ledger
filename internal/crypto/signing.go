@@ -15,11 +15,7 @@ type Signer struct {
 
 func LoadSigner(path string) (*Signer, error) {
 	if path == "" {
-		pub, priv, e := ed25519.GenerateKey(rand.Reader)
-		if e != nil {
-			return nil, e
-		}
-		return &Signer{priv, pub}, nil
+		return nil, nil
 	}
 	b, e := os.ReadFile(path)
 	if e == nil && len(b) == ed25519.PrivateKeySize {
@@ -36,6 +32,9 @@ func LoadSigner(path string) (*Signer, error) {
 		return nil, e
 	}
 	return &Signer{priv, pub}, nil
+}
+func (s *Signer) Ready() bool {
+	return s != nil && len(s.private) == ed25519.PrivateKeySize && len(s.Public) == ed25519.PublicKeySize
 }
 func dir(path string) string {
 	for i := len(path) - 1; i >= 0; i-- {

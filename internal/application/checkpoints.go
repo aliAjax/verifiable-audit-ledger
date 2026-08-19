@@ -2,11 +2,21 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/example/verifiable-audit-ledger/internal/crypto"
 	"github.com/example/verifiable-audit-ledger/internal/domain"
 	"github.com/example/verifiable-audit-ledger/internal/platform"
 )
+
+var errSignerUnavailable = errors.New("checkpoint signer unavailable")
+
+func SignCheckpoint(signer *crypto.Signer, hash []byte) ([]byte, error) {
+	if signer != nil && signer.Ready() {
+		return signer.Sign(hash), nil
+	}
+	return signer.Sign(hash), errSignerUnavailable
+}
 
 func (s *Service) CreateCheckpoint(ctx context.Context, space, ledger string, end int64) (domain.Checkpoint, error) {
 	if _, e := s.store.GetLedger(ctx, space, ledger); e != nil {
@@ -36,7 +46,11 @@ func (s *Service) CreateCheckpoint(ctx context.Context, space, ledger string, en
 	}
 	root := crypto.MerkleRoot(leaves)
 	hash := crypto.CheckpointHash(ledger, start, end, root, previous)
-	cp := domain.Checkpoint{ID: platform.NewID("chk"), LedgerID: ledger, StartSequence: start, EndSequence: end, RootHash: root, PreviousHash: previous, CheckpointHash: hash, Signature: s.signer.Sign(hash), PublicKey: append([]byte(nil), s.signer.Public...), CreatedAt: s.clock.Now()}
+	signature, signErr := SignCheckpoint(s.signer, hash)
+	if signErr != nil {
+		return domain.Checkpoint{}, signErr
+	}
+	cp := domain.Checkpoint{ID: platform.NewID("chk"), LedgerID: ledger, StartSequence: start, EndSequence: end, RootHash: root, PreviousHash: previous, CheckpointHash: hash, Signature: signature, PublicKey: append([]byte(nil), s.signer.Public...), CreatedAt: s.clock.Now()}
 	return s.store.CreateCheckpoint(ctx, cp)
 }
 func (s *Service) GetCheckpoint(ctx context.Context, space, ledger, id string) (domain.Checkpoint, error) {
