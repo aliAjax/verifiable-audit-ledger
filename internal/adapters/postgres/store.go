@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,7 +19,8 @@ type Store struct {
 }
 
 func TransactionCleanupContext(parent context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(parent, 5*time.Second)
+	base := context.WithoutCancel(parent)
+	return context.WithTimeout(base, 5*time.Second)
 }
 
 func Open(ctx context.Context, url string) (*Store, error) {
@@ -54,8 +56,14 @@ func (s *Store) Close() {
 	s.lockPool.Close()
 }
 
-func MergeTransactionErrors(_ error, cleanupErr error) error {
-	return cleanupErr
+func MergeTransactionErrors(primary, cleanupErr error) error {
+	if primary == nil {
+		return cleanupErr
+	}
+	if cleanupErr == nil {
+		return primary
+	}
+	return errors.Join(primary, cleanupErr)
 }
 
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
@@ -68,13 +76,18 @@ func (s *Store) WithTx(ctx context.Context, fn func(pgx.Tx) error) error {
 }
 
 func FinishTransaction(ctx context.Context, workErr error, commit func(context.Context) error, rollback func(context.Context) error) error {
-	defer commit(ctx)
 	if workErr != nil {
 		cleanupCtx, cancel := TransactionCleanupContext(ctx)
 		defer cancel()
 		return MergeTransactionErrors(workErr, rollback(cleanupCtx))
 	}
-	return commit(ctx)
+	commitErr := commit(ctx)
+	if commitErr != nil {
+		cleanupCtx, cancel := TransactionCleanupContext(ctx)
+		defer cancel()
+		return MergeTransactionErrors(commitErr, rollback(cleanupCtx))
+	}
+	return nil
 }
 func (s *Store) Migrate(ctx context.Context, dir string) error {
 	entries, e := os.ReadDir(dir)

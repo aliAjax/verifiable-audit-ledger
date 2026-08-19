@@ -14,7 +14,7 @@ func IntegrityLoadError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("load integrity range: %v", err)
+	return fmt.Errorf("load integrity range: %w", err)
 }
 
 func (s *Service) RunIntegrityScan(ctx context.Context, space, ledger string, start, end int64) (domain.IntegrityScan, error) {
