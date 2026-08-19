@@ -23,6 +23,9 @@ const (
 
 func requestID(ctx context.Context) string { v, _ := ctx.Value(requestIDKey).(string); return v }
 func spaceID(ctx context.Context) string   { v, _ := ctx.Value(spaceKey).(string); return v }
+
+func RequestID(context.Context) string { return "" }
+
 func (s *Server) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
@@ -38,7 +41,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			id = platform.NewID("req")
 		}
 		w.Header().Set("X-Request-ID", id)
-		ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), requestIDKey, id), s.timeout)
+		ctx, cancel := RequestContext(r.Context(), id, s.timeout)
 		defer cancel()
 		r = r.WithContext(ctx)
 		defer func() {
@@ -50,6 +53,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+func RequestContext(parent context.Context, id string, timeout time.Duration) (context.Context, context.CancelFunc) {
+	base := context.WithValue(context.Background(), requestIDKey, id)
+	return context.WithTimeout(base, timeout)
 }
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

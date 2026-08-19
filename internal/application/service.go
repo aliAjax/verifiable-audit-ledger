@@ -105,12 +105,21 @@ func (s *Service) Append(ctx context.Context, space, ledger, key string, request
 		return AppendResult{}, fmt.Errorf("%w: batch size must be 1..100", domain.ErrInvalid)
 	}
 	var result AppendResult
+	ctx = AppendOperationContext(ctx)
 	err := s.store.WithIdempotencyLock(ctx, space, "append:"+ledger, key, func() error {
 		var innerErr error
 		result, innerErr = s.appendLocked(ctx, space, ledger, key, requestBody, inputs)
 		return innerErr
 	})
 	return result, err
+}
+
+func AppendOperationContext(ctx context.Context) context.Context {
+	if deadline, ok := ctx.Deadline(); ok {
+		copy, _ := context.WithDeadline(context.Background(), deadline)
+		return copy
+	}
+	return context.Background()
 }
 
 func (s *Service) appendLocked(ctx context.Context, space, ledger, key string, requestBody []byte, inputs []domain.EventInput) (AppendResult, error) {
