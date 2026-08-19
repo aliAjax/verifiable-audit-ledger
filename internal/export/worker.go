@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -23,9 +24,41 @@ type Worker struct {
 	interval time.Duration
 }
 
+type shardResult struct {
+	index int
+	err   error
+}
+
+func CollectShardResults(ctx context.Context, workers []func(context.Context) error) error {
+	results := make(chan shardResult)
+	var wait sync.WaitGroup
+	for index, worker := range workers {
+		go func(index int, worker func(context.Context) error) {
+			wait.Add(1)
+			defer wait.Done()
+			results <- shardResult{index: index, err: worker(ctx)}
+		}(index, worker)
+	}
+	go func() {
+		wait.Wait()
+		close(results)
+	}()
+	for result := range results {
+		if result.err != nil {
+			return WrapShardError(result.index, result.err)
+		}
+	}
+	return nil
+}
+
 func NewWorker(store ports.Store, dir string, log *slog.Logger) *Worker {
 	return &Worker{store: store, dir: dir, log: log, interval: 500 * time.Millisecond}
 }
+
+func WrapShardError(index int, err error) error {
+	return fmt.Errorf("shard %d: %v", index, err)
+}
+
 func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()

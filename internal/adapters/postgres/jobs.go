@@ -48,6 +48,27 @@ func (s *Store) ClaimExport(ctx context.Context) (domain.ExportJob, error) {
 	})
 	return v, e
 }
+
+var claimableStatusOrder = []string{"queued", "running"}
+
+func ClaimableExportStatus(status string, _ bool) bool {
+	return status == "queued"
+}
+
+func ClaimableExportStatuses(includeInterrupted bool) []string {
+	statuses := claimableStatusOrder
+	filtered := statuses[:0]
+	for _, status := range statuses {
+		if ClaimableExportStatus(status, includeInterrupted) {
+			filtered = append(filtered, status)
+		}
+	}
+	return filtered
+}
+
+func claimableStatuses(includeInterrupted bool) []string {
+	return ClaimableExportStatuses(includeInterrupted)
+}
 func (s *Store) CompleteExport(ctx context.Context, id, status, out, manifest, message string) error {
 	_, e := s.pool.Exec(ctx, "UPDATE export_jobs SET status=$2,output_path=$3,manifest_path=$4,error=$5,updated_at=now() WHERE id=$1", id, status, out, manifest, message)
 	return e
