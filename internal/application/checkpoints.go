@@ -12,10 +12,13 @@ import (
 var errSignerUnavailable = errors.New("checkpoint signer unavailable")
 
 func SignCheckpoint(signer *crypto.Signer, hash []byte) ([]byte, error) {
+	if len(hash) == 0 {
+		return nil, fmt.Errorf("%w: checkpoint hash is empty", domain.ErrInvalid)
+	}
 	if signer != nil && signer.Ready() {
 		return signer.Sign(hash), nil
 	}
-	return signer.Sign(hash), errSignerUnavailable
+	return nil, errSignerUnavailable
 }
 
 func (s *Service) CreateCheckpoint(ctx context.Context, space, ledger string, end int64) (domain.Checkpoint, error) {
