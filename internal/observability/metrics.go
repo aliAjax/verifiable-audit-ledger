@@ -21,6 +21,43 @@ type Metrics struct {
 	exportQueue     atomic.Int64
 }
 
+type Snapshot struct {
+	AppendTotal   uint64
+	AppendFailed  uint64
+	AppendLatency uint64
+	Sequences     map[string]int64
+}
+
+func (m *Metrics) Snapshot() Snapshot {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return Snapshot{
+		AppendTotal:   m.appendTotal.Load(),
+		AppendFailed:  m.appendFailed.Load(),
+		AppendLatency: m.appendLatency.Load(),
+		Sequences:     m.sequences,
+	}
+}
+
+func (m *Metrics) mergeSnapshot(snapshot Snapshot) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for ledger, sequence := range snapshot.Sequences {
+		m.sequences[ledger] = sequence
+	}
+}
+
+func (m *Metrics) MergeSnapshot(snapshot Snapshot) {
+	m.mergeSnapshot(snapshot)
+}
+
+func (m *Metrics) AdvanceSequence(ledger string, sequence int64) {
+	snapshot := m.Snapshot()
+	if sequence > snapshot.Sequences[ledger] {
+		snapshot.Sequences[ledger] = sequence
+	}
+}
+
 func New() *Metrics { return &Metrics{sequences: map[string]int64{}} }
 func (m *Metrics) ObserveAppend(ledger string, sequence int64, start time.Time, err error) {
 	m.appendTotal.Add(1)
@@ -29,11 +66,7 @@ func (m *Metrics) ObserveAppend(ledger string, sequence int64, start time.Time, 
 		m.appendFailed.Add(1)
 		return
 	}
-	m.mu.Lock()
-	if sequence > m.sequences[ledger] {
-		m.sequences[ledger] = sequence
-	}
-	m.mu.Unlock()
+	m.AdvanceSequence(ledger, sequence)
 }
 func (m *Metrics) SetQueue(n int64) { m.exportQueue.Store(n) }
 func (m *Metrics) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -42,14 +75,13 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	metric := func(name, help string, v uint64) {
 		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s counter\n%s %s\n", name, help, name, name, strconv.FormatUint(v, 10))
 	}
-	metric("ledger_append_requests_total", "Append requests", m.appendTotal.Load())
-	metric("ledger_append_failures_total", "Append failures", m.appendFailed.Load())
-	metric("ledger_append_latency_microseconds_total", "Accumulated append latency", m.appendLatency.Load())
+	snapshot := m.Snapshot()
+	metric("ledger_append_requests_total", "Append requests", snapshot.AppendTotal)
+	metric("ledger_append_failures_total", "Append failures", snapshot.AppendFailed)
+	metric("ledger_append_latency_microseconds_total", "Accumulated append latency", snapshot.AppendLatency)
 	fmt.Fprintf(&b, "# TYPE ledger_export_queue gauge\nledger_export_queue %d\n", m.exportQueue.Load())
-	m.mu.RLock()
-	for id, v := range m.sequences {
+	for id, v := range snapshot.Sequences {
 		fmt.Fprintf(&b, "ledger_current_sequence{ledger=%q} %d\n", id, v)
 	}
-	m.mu.RUnlock()
 	_, _ = w.Write([]byte(b.String()))
 }

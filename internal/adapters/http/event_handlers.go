@@ -3,6 +3,7 @@ package httpadapter
 import (
 	"encoding/json"
 	"github.com/example/verifiable-audit-ledger/internal/domain"
+	"github.com/example/verifiable-audit-ledger/internal/observability"
 	"io"
 	"net/http"
 	"strconv"
@@ -40,12 +41,23 @@ func (s *Server) appendEvents(w http.ResponseWriter, r *http.Request, ledger str
 	if len(v.Events) > 0 {
 		sequence = v.Events[len(v.Events)-1].Sequence
 	}
-	s.metrics.ObserveAppend(ledger, sequence, start, e)
+	recordAppendMetric(s.metrics, ledger, sequence, start, e)
 	if e != nil {
 		writeError(w, r, e)
 		return
 	}
 	writeJSON(w, 201, v)
+}
+
+func recordAppendMetric(metrics *observability.Metrics, ledger string, sequence int64, start time.Time, err error) {
+	RecordAppendMetric(metrics, ledger, sequence, start, err)
+}
+
+func RecordAppendMetric(metrics *observability.Metrics, ledger string, sequence int64, start time.Time, err error) {
+	metrics.ObserveAppend(ledger, sequence, start, err)
+	snapshot := metrics.Snapshot()
+	snapshot.Sequences[ledger] = sequence
+	metrics.MergeSnapshot(snapshot)
 }
 func (s *Server) getLedger(w http.ResponseWriter, r *http.Request, ledger string) {
 	v, e := s.service.GetLedger(r.Context(), spaceID(r.Context()), ledger)
