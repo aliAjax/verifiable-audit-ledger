@@ -24,9 +24,9 @@ func MerkleRoot(leaves [][]byte) []byte {
 	if len(leaves) == 0 {
 		return nil
 	}
-	level := leaves
-	for i := range level {
-		level[i] = MerkleLeaf(level[i])
+	level := make([][]byte, len(leaves))
+	for i, v := range leaves {
+		level[i] = MerkleLeaf(v)
 	}
 	for len(level) > 1 {
 		next := make([][]byte, 0, (len(level)+1)/2)
@@ -45,21 +45,21 @@ func BuildProof(leaves [][]byte, index int) ([][]byte, []byte, error) {
 	if index < 0 || index >= len(leaves) {
 		return nil, nil, ErrIndex{}
 	}
-	level := leaves
-	for i := range level {
-		level[i] = MerkleLeaf(level[i])
+	level := make([][]byte, len(leaves))
+	for i, v := range leaves {
+		level[i] = MerkleLeaf(v)
 	}
 	siblings := [][]byte{}
 	pos := index
 	for len(level) > 1 {
 		if pos%2 == 0 {
 			if pos+1 < len(level) {
-				siblings = append(siblings, level[pos+1])
+				siblings = append(siblings, append([]byte(nil), level[pos+1]...))
 			} else {
-				siblings = append(siblings, level[pos])
+				siblings = append(siblings, append([]byte(nil), level[pos]...))
 			}
 		} else {
-			siblings = append(siblings, level[pos-1])
+			siblings = append(siblings, append([]byte(nil), level[pos-1]...))
 		}
 		next := make([][]byte, 0, (len(level)+1)/2)
 		for i := 0; i < len(level); i += 2 {
