@@ -30,11 +30,15 @@ type shardResult struct {
 }
 
 func CollectShardResults(ctx context.Context, workers []func(context.Context) error) error {
-	results := make(chan shardResult)
+	// Buffer the channel so every worker can publish its result without blocking,
+	// even if the collector is slow or a worker errors. Add is called before the
+	// goroutine starts so Wait never observes a zero counter and closes the
+	// channel before all senders are registered.
+	results := make(chan shardResult, len(workers))
 	var wait sync.WaitGroup
 	for index, worker := range workers {
+		wait.Add(1)
 		go func(index int, worker func(context.Context) error) {
-			wait.Add(1)
 			defer wait.Done()
 			results <- shardResult{index: index, err: worker(ctx)}
 		}(index, worker)
@@ -43,12 +47,15 @@ func CollectShardResults(ctx context.Context, workers []func(context.Context) er
 		wait.Wait()
 		close(results)
 	}()
+	// Drain every result so no worker is left blocked on send. The first error is
+	// reported, but we still wait for the remaining shards to finish.
+	var firstErr error
 	for result := range results {
-		if result.err != nil {
-			return WrapShardError(result.index, result.err)
+		if result.err != nil && firstErr == nil {
+			firstErr = WrapShardError(result.index, result.err)
 		}
 	}
-	return nil
+	return firstErr
 }
 
 func NewWorker(store ports.Store, dir string, log *slog.Logger) *Worker {
@@ -56,7 +63,7 @@ func NewWorker(store ports.Store, dir string, log *slog.Logger) *Worker {
 }
 
 func WrapShardError(index int, err error) error {
-	return fmt.Errorf("shard %d: %v", index, err)
+	return fmt.Errorf("shard %d: %w", index, err)
 }
 
 func (w *Worker) Run(ctx context.Context) {

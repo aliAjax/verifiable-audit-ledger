@@ -51,19 +51,28 @@ func (s *Store) ClaimExport(ctx context.Context) (domain.ExportJob, error) {
 
 var claimableStatusOrder = []string{"queued", "running"}
 
-func ClaimableExportStatus(status string, _ bool) bool {
-	return status == "queued"
+func ClaimableExportStatus(status string, includeInterrupted bool) bool {
+	switch status {
+	case "queued":
+		return true
+	case "running":
+		// A running job is mid-flight; only reclaim it when we are sweeping
+		// interrupted jobs left behind by a crashed worker.
+		return includeInterrupted
+	default:
+		return false
+	}
 }
 
 func ClaimableExportStatuses(includeInterrupted bool) []string {
-	statuses := claimableStatusOrder
-	filtered := statuses[:0]
-	for _, status := range statuses {
+	// Build a fresh slice so callers cannot mutate the package-level order.
+	statuses := make([]string, 0, len(claimableStatusOrder))
+	for _, status := range claimableStatusOrder {
 		if ClaimableExportStatus(status, includeInterrupted) {
-			filtered = append(filtered, status)
+			statuses = append(statuses, status)
 		}
 	}
-	return filtered
+	return statuses
 }
 
 func claimableStatuses(includeInterrupted bool) []string {
