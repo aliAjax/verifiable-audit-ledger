@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/example/verifiable-audit-ledger/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"time"
@@ -56,9 +57,26 @@ func (s *Store) GetLedger(ctx context.Context, space, id string) (domain.Ledger,
 	}
 	e := s.pool.QueryRow(ctx, query, args...).Scan(&l.ID, &l.SpaceID, &l.Name, &l.NextSequence, &l.LastHash, &l.SealedAt, &l.ReadOnly, &l.CreatedAt)
 	if errors.Is(e, pgx.ErrNoRows) {
-		e = domain.ErrNotFound
+		e = fmt.Errorf("ledger lookup: %v", domain.ErrNotFound)
 	}
-	return l, e
+	return l, DecorateLedgerError(e)
+}
+
+func DecorateLedgerError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("postgres ledger operation: %v", err)
+}
+
+func LedgerErrorDetails(err error) (string, int) {
+	if err == domain.ErrNotFound {
+		return "not_found", 404
+	}
+	if err == domain.ErrConflict {
+		return "conflict", 409
+	}
+	return "internal_error", 500
 }
 func (s *Store) SealLedger(ctx context.Context, space, id string) (domain.Ledger, error) {
 	tag, e := s.pool.Exec(ctx, "UPDATE ledgers SET sealed_at=COALESCE(sealed_at,now()) WHERE id=$1 AND space_id=$2", id, space)
