@@ -114,12 +114,15 @@ func (s *Service) Append(ctx context.Context, space, ledger, key string, request
 	return result, err
 }
 
+// AppendOperationContext keeps the append operation tied to the caller's
+// context: the request deadline, request-scoped values (tenant, request id),
+// and — critically — the request's cancellation chain. Detaching the append
+// onto a background context would let writes keep running after the client
+// disconnects and would drop the tenant value, so we derive instead of
+// forking. Returning ctx directly preserves the deadline, values, and
+// cancellation that WithIdempotencyLock / the store calls need to observe.
 func AppendOperationContext(ctx context.Context) context.Context {
-	if deadline, ok := ctx.Deadline(); ok {
-		copy, _ := context.WithDeadline(context.Background(), deadline)
-		return copy
-	}
-	return context.Background()
+	return ctx
 }
 
 func (s *Service) appendLocked(ctx context.Context, space, ledger, key string, requestBody []byte, inputs []domain.EventInput) (AppendResult, error) {
@@ -136,6 +139,12 @@ func (s *Service) appendLocked(ctx context.Context, space, ledger, key string, r
 		}
 		return result, nil
 	}
+	// Honor cancellation observed during the idempotency lookup (or carried in
+	// from before the lock): never proceed to a write that the caller already
+	// abandoned, and never persist an idempotency record for a cancelled request.
+	if err := ctx.Err(); err != nil {
+		return AppendResult{}, err
+	}
 	now := s.clock.Now()
 	events := make([]domain.Event, len(inputs))
 	for i, in := range inputs {
@@ -146,6 +155,13 @@ func (s *Service) appendLocked(ctx context.Context, space, ledger, key string, r
 	}
 	written, err := s.store.Append(ctx, space, ledger, events)
 	if err != nil {
+		return AppendResult{}, err
+	}
+	// If the request was cancelled (by the client disconnecting or otherwise)
+	// at or during the write, do not record an idempotency hit — a retried
+	// request with the same key must be allowed to run again rather than being
+	// served a stale result for a write the caller never saw acknowledged.
+	if err := ctx.Err(); err != nil {
 		return AppendResult{}, err
 	}
 	result := AppendResult{Events: written}

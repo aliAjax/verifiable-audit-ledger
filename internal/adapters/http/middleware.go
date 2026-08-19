@@ -24,7 +24,18 @@ const (
 func requestID(ctx context.Context) string { v, _ := ctx.Value(requestIDKey).(string); return v }
 func spaceID(ctx context.Context) string   { v, _ := ctx.Value(spaceKey).(string); return v }
 
-func RequestID(context.Context) string { return "" }
+// RequestContext derives the request context from the incoming parent so that
+// parent values (tenant/space), the parent deadline, and parent cancellation
+// are all preserved. The timeout is applied via context.WithTimeout, which
+// honors any earlier parent deadline rather than overriding it — so a short
+// parent deadline is never silently replaced by a longer configured timeout.
+func RequestContext(parent context.Context, id string, timeout time.Duration) (context.Context, context.CancelFunc) {
+	base := context.WithValue(parent, requestIDKey, id)
+	return context.WithTimeout(base, timeout)
+}
+
+// RequestID reads the request id stamped onto the context by RequestContext.
+func RequestID(ctx context.Context) string { return requestID(ctx) }
 
 func (s *Server) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,10 +66,6 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 	})
 }
 
-func RequestContext(parent context.Context, id string, timeout time.Duration) (context.Context, context.CancelFunc) {
-	base := context.WithValue(context.Background(), requestIDKey, id)
-	return context.WithTimeout(base, timeout)
-}
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, e := auth.ParseBearer(r.Header.Get("Authorization"))
